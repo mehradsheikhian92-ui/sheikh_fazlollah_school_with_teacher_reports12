@@ -1,0 +1,1 @@
+window.SchoolExtras={version:'1.0.0',type:'responsive-pwa'};
