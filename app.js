@@ -13,21 +13,36 @@ let role='student',page='home',activeRoom='school-general',messengerReturn='home
 const roles={student:'دانش‌آموز',teacher:'معلم',deputy:'ناظم',guardian:'والدین',admin:'مدیر'};
 let syncTimer=null,syncReady=false,syncBusy=false,syncDirty=false;
 const save=()=>{try{localStorage.schoolDemo=JSON.stringify(D)}catch{alert('فضای ذخیره مرورگر پر شده است. فایل‌های بزرگ را جداگانه بارگذاری کنید.')}if(apiToken&&syncReady&&D.user){clearTimeout(syncTimer);syncTimer=setTimeout(()=>pushCloudData(),900)}};
-async function pullCloudData(){const r=await api('/api/sync');if(r.data&&typeof r.data==='object'){const cloudUser=D.user;Object.assign(D,r.data);D.user=cloudUser;return true}return false}
+async function pullCloudData(){
+ const r=await api('/api/school-data');
+ if(r.data&&typeof r.data==='object'){
+  const cloudUser=D.user;
+  Object.assign(D,r.data);
+  D.user=cloudUser;
+  return true;
+ }
+ return false;
+}
 async function pushCloudData(){
- if(!apiToken||!syncReady||!D.user)return;
+ if(!apiToken||!syncReady||!D.user||D.user.role!=='admin')return;
  if(syncBusy){syncDirty=true;return;}
  syncBusy=true;
  try{
   do{
    syncDirty=false;
    const copy={...D};delete copy.user;
-   await api('/api/sync','PUT',{data:copy});
+   await api('/api/school-data','PUT',{data:copy});
   }while(syncDirty);
- }catch(e){console.warn('Cloud sync failed:',e.message);}
+ }catch(e){console.error('School cloud sync failed:',e);toast('ذخیره‌سازی آنلاین انجام نشد: '+e.message);}
  finally{syncBusy=false;}
 }
-async function startCloudSync(){syncReady=false;const existed=await pullCloudData();syncReady=true;if(!existed)await pushCloudData();else{try{localStorage.schoolDemo=JSON.stringify(D)}catch{}}}
+async function startCloudSync(){
+ syncReady=false;
+ const existed=await pullCloudData();
+ syncReady=true;
+ if(!existed&&D.user?.role==='admin')await pushCloudData();
+ else{try{localStorage.schoolDemo=JSON.stringify(D)}catch{}}
+}
 
 const toast=t=>alert(t);
 const isStaff=()=>['teacher','deputy','admin'].includes(D.user?.role);const isAdmin=()=>D.user?.role==='admin';
