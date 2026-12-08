@@ -11,14 +11,32 @@ D.messages.forEach((m,i)=>{if(!m.id)m.id='msg-migrated-'+i});
 const rk=()=>people().some(m=>m.id===activeRoom)?'dm:'+[D.user.id,activeRoom].sort().join(':'):activeRoom;const people=()=>[{name:D.admin.name,id:'admin',role:'admin'},...D.members];let mtab='members',lf='';
 let role='student',page='home',activeRoom='school-general',messengerReturn='home';
 const roles={student:'دانش‌آموز',teacher:'معلم',deputy:'ناظم',guardian:'والدین',admin:'مدیر'};
-const save=()=>{try{localStorage.schoolDemo=JSON.stringify(D)}catch{alert('فضای ذخیره مرورگر پر شده است. فایل‌های بزرگ را فقط پس از اتصال سرور ارسال کنید.')}};
+let syncTimer=null,syncReady=false,syncBusy=false,syncDirty=false;
+const save=()=>{try{localStorage.schoolDemo=JSON.stringify(D)}catch{alert('فضای ذخیره مرورگر پر شده است. فایل‌های بزرگ را جداگانه بارگذاری کنید.')}if(apiToken&&syncReady&&D.user){clearTimeout(syncTimer);syncTimer=setTimeout(()=>pushCloudData(),900)}};
+async function pullCloudData(){const r=await api('/api/sync');if(r.data&&typeof r.data==='object'){const cloudUser=D.user;Object.assign(D,r.data);D.user=cloudUser;return true}return false}
+async function pushCloudData(){
+ if(!apiToken||!syncReady||!D.user)return;
+ if(syncBusy){syncDirty=true;return;}
+ syncBusy=true;
+ try{
+  do{
+   syncDirty=false;
+   const copy={...D};delete copy.user;
+   await api('/api/sync','PUT',{data:copy});
+  }while(syncDirty);
+ }catch(e){console.warn('Cloud sync failed:',e.message);}
+ finally{syncBusy=false;}
+}
+async function startCloudSync(){syncReady=false;const existed=await pullCloudData();syncReady=true;if(!existed)await pushCloudData();else{try{localStorage.schoolDemo=JSON.stringify(D)}catch{}}}
+
 const toast=t=>alert(t);
 const isStaff=()=>['teacher','deputy','admin'].includes(D.user?.role);const isAdmin=()=>D.user?.role==='admin';
 const roleName=r=>roles[r]||r;
 const API='https://sheikh-school-api.mehradsheikhian92.workers.dev';
 let apiToken=localStorage.getItem('schoolApiToken')||'';
 async function api(path,method='GET',body=null){
- const headers={'Content-Type':'application/json'};
+ const headers={};
+ if(body!==null)headers['Content-Type']='application/json';
  if(apiToken)headers.Authorization='Bearer '+apiToken;
  const res=await fetch(API+path,{method,headers,body:body?JSON.stringify(body):undefined});
  let data={};try{data=await res.json()}catch{}
@@ -51,6 +69,7 @@ function login(){
    apiToken=data.token;localStorage.setItem('schoolApiToken',apiToken);
    D.user={id:String(data.user.username),name:data.user.fullName,role:data.user.role,studentId:'',cloudId:data.user.id};
    if(adm)await refreshCloudStudents();
+   await startCloudSync();if(adm)await refreshCloudStudents();
    save();page='home';render();
   }catch(e){toast(e.message||'ورود انجام نشد.')}
  };
@@ -176,6 +195,6 @@ if(apiToken){
   const u=x.user;
   D.user={id:String(u.username),name:u.fullName,role:u.role,studentId:'',cloudId:u.id};
   if(u.role==='admin')return refreshCloudStudents();
- }).then(()=>{if(D.user){save();render()}else login()}).catch(()=>{apiToken='';localStorage.removeItem('schoolApiToken');login()});
+ }).then(async()=>{if(D.user){await startCloudSync();if(D.user.role==='admin')await refreshCloudStudents();save();render()}else login()}).catch(()=>{apiToken='';localStorage.removeItem('schoolApiToken');login()});
 }else login();
 })();
